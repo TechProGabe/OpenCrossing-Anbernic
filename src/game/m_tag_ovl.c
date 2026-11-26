@@ -4292,9 +4292,13 @@ static int mTG_mark_enable_check(int menu_type, int param, int table, u8 field_t
                             }
                             break;
                         case mTG_TABLE_MAIL:
+#ifdef TARGET_PC
+                            res = mTG_MARK_TYPE_INV_FG_MAIL;
+#else
                             if (field_type == mFI_FIELDTYPE2_FG) {
                                 res = mTG_MARK_TYPE_INV_FG_MAIL;
                             }
+#endif
                             break;
                     }
                     break;
@@ -6883,8 +6887,13 @@ static int mTG_select_tag_decide_mail(Submenu* submenu, mSM_MenuInfo_c* menu_inf
             }
 
             ret = mail_next_type[mail_flags];
+#ifdef TARGET_PC
+            if ((menu_info->data0 != mSM_IV_OPEN_NORMAL && Common_Get(field_type) != mFI_FIELDTYPE2_FG) ||
+                mail->content.font == mMl_FONT_RECV_PLAYER_PRESENT || mail->content.font == mMl_FONT_RECV) {
+#else
             if (Common_Get(field_type) != mFI_FIELDTYPE2_FG || mail->content.font == mMl_FONT_RECV_PLAYER_PRESENT ||
                 mail->content.font == mMl_FONT_RECV) {
+#endif
                 if (ret == mTG_TYPE_DEF_SMAIL) {
                     ret = mTG_TYPE_ROOM_SMAIL;
                 } else if (ret == mTG_TYPE_DEF_RMAIL) {
