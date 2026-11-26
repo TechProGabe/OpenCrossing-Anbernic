@@ -125,6 +125,7 @@ static int     s_active;
 static SubPage s_sub = SUB_SETTINGS;
 static int     s_tab;
 static int     s_sel = -1;  /* -1 = the tab row */
+static int     s_scroll;
 static int     s_back_sel;  /* 0 = Keep editing, 1 = Discard */
 static int     s_logged_room;
 
@@ -293,6 +294,19 @@ static int cur_item_count(void) { return s_tabs[s_tab].count; }
 static int idx_apply(void)      { return cur_item_count(); }
 static int idx_back(void)       { return cur_item_count() + 1; }
 
+#define ROW_SLOTS 5 /* visible rows on the sheet */
+
+static void sync_scroll(void) {
+    int count = cur_item_count();
+    int max_scroll = count > ROW_SLOTS ? count - ROW_SLOTS : 0;
+    if (s_scroll > max_scroll) s_scroll = max_scroll;
+    if (s_scroll < 0) s_scroll = 0;
+    if (s_sel >= 0 && s_sel < count) {
+        if (s_sel < s_scroll) s_scroll = s_sel;
+        else if (s_sel >= s_scroll + ROW_SLOTS) s_scroll = s_sel - ROW_SLOTS + 1;
+    }
+}
+
 /* Commit the pending edits, with the side effects each setting needs (the
  * same ones the old overlay menu ran on change). */
 static void apply_pending(void) {
@@ -339,6 +353,7 @@ void pc_settings_menu_enter(void) {
     s_dirty = 0;
     s_tab = 0;
     s_sel = -1;
+    s_scroll = 0;
     s_sub = SUB_SETTINGS;
     s_active = 1;
     s_logged_room = 0;
@@ -351,6 +366,7 @@ int pc_settings_menu_nav_up(void) {
     if (s_sub != SUB_SETTINGS) return 1;
     if (s_sel == 0) s_sel = -1;
     else if (s_sel > 0) s_sel--;
+    sync_scroll();
     return 1;
 }
 
@@ -359,6 +375,7 @@ int pc_settings_menu_nav_down(void) {
     if (s_sub != SUB_SETTINGS) return 1;
     if (s_sel == -1) s_sel = 0;
     else if (s_sel < idx_back()) s_sel++;
+    sync_scroll();
     return 1;
 }
 
@@ -369,8 +386,10 @@ static int nav_horizontal(int dir) {
         return 1;
     }
     if (s_sel == -1) {
+        int prev = s_tab;
         if (dir < 0 && s_tab > 0) s_tab--;
         else if (dir > 0 && s_tab < TAB_COUNT - 1) s_tab++;
+        if (s_tab != prev) s_scroll = 0;
     } else if (s_sel < cur_item_count()) {
         item_cycle(s_tabs[s_tab].items[s_sel].id, dir);
     } else if (s_sel == idx_apply() && dir > 0) { /* Apply and Back sit side by side */
@@ -396,6 +415,7 @@ int pc_settings_menu_confirm(void) {
     }
     if (s_sel == -1) {
         s_sel = 0;
+        sync_scroll();
     } else if (s_sel < cur_item_count()) {
         item_cycle(s_tabs[s_tab].items[s_sel].id, +1);
     } else if (s_sel == idx_apply()) {
@@ -756,11 +776,6 @@ static void ui_row_band(f32 y, f32 h) {
 #define TABS_Y    40.0f
 #define ROWS_Y    64.0f
 #define ROW_H     17.0f
-#define ROW_SLOTS 5 /* rows on the sheet: the longest tab must fit */
-#define FITS(a) (sizeof(a) / sizeof((a)[0]) <= ROW_SLOTS)
-_Static_assert(FITS(tab_video_items) && FITS(tab_audio_items) && FITS(tab_input_items) &&
-               FITS(tab_game_items) && FITS(tab_perf_items), "a tab has more rows than the sheet");
-#undef FITS
 #define LABEL_X  38.0f
 #define VALUE_CX 236.0f
 #define BTN_Y    156.0f
@@ -834,7 +849,7 @@ static void draw_tab_row(void) {
 
 static void draw_settings_page(void) {
     const Tab* tab = &s_tabs[s_tab];
-    int i, sel_btn;
+    int i, slot, sel_btn;
     const char* help = "";
     const char* status;
 
@@ -845,11 +860,18 @@ static void draw_settings_page(void) {
     for (i = 0; i <= ROW_SLOTS; i++) ui_rule(ROWS_Y + i * ROW_H - 1.0f);
     ui_rule(FOOT_Y);
 
-    for (i = 0; i < tab->count && i < ROW_SLOTS; i++) {
-        const Item* it = &tab->items[i];
-        int selected = s_sel == i, changed = item_changed(it->id);
-        f32 y = ROWS_Y + i * ROW_H, vw;
+    for (slot = 0; slot < ROW_SLOTS; slot++) {
+        int idx = s_scroll + slot;
+        const Item* it;
+        int selected, changed;
+        f32 y, vw;
         char value[32];
+
+        if (idx >= tab->count) break;
+        it = &tab->items[idx];
+        selected = s_sel == idx;
+        changed = item_changed(it->id);
+        y = ROWS_Y + slot * ROW_H;
         item_format(it->id, value, sizeof value);
         vw = ui_text_w(value, 1.0f);
         if (selected) {
@@ -862,6 +884,15 @@ static void draw_settings_page(void) {
         if (changed) ui_rrect(29.0f, y + 5.5f, 34.0f, y + 10.5f, 2.5f, k_changed, k_changed);
         ui_text(it->label, LABEL_X, y - 0.5f, selected ? k_ink : k_ink_soft, 1.0f);
         ui_text(value, VALUE_CX - vw * 0.5f, y - 0.5f, changed ? k_changed : selected ? k_ink : k_ink_soft, 1.0f);
+    }
+
+    if (s_scroll > 0) {
+        f32 cx = SHEET_X1 - 14.0f, y = ROWS_Y + 5.5f;
+        ui_tri(cx, y, cx - 3.5f, y + 4.5f, cx + 3.5f, y + 4.5f, k_ink_soft);
+    }
+    if (s_scroll + ROW_SLOTS < tab->count) {
+        f32 cx = SHEET_X1 - 14.0f, y = ROWS_Y + (ROW_SLOTS - 1) * ROW_H + 10.5f;
+        ui_tri(cx, y, cx - 3.5f, y - 4.5f, cx + 3.5f, y - 4.5f, k_ink_soft);
     }
 
     sel_btn = s_sel == idx_apply() ? 0 : s_sel == idx_back() ? 1 : -1;
