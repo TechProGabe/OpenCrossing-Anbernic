@@ -58,6 +58,8 @@
 
 #define GCI_HEADER_SIZE      sizeof(CARDDir)        /* 64 bytes */
 #define GCI_FILE_DATA_SIZE   mCD_LAND_SAVE_SIZE     /* 0x72000 */
+
+_Static_assert(sizeof(Save_t) == 0x242A0, "Save_t size must match vanilla GAFE01 GCI");
 #define GCI_OTHERS_OFFSET    0
 #define GCI_SAVE_MAIN_OFFSET OTHERS_SIZE            /* 0x26000 */
 #define GCI_SAVE_BACK_OFFSET (OTHERS_SIZE + sizeof(Save))  /* 0x4C000 */
